@@ -6,7 +6,7 @@ progs = [('build/cine1.bin', 'build/cine1.lbl')] + [('build/f%d.bin' % f, 'build
         [('build/cine2.bin', 'build/cine2.lbl')]
 boot = bytearray(open('build/boot.bin', 'rb').read())
 assert len(boot) == 384
-PTAB = 0x0809 - 0x0700
+PTAB = 0x0850 - 0x0700          # fija: .res $0850 en boot.s
 sectors = {}
 nxt = 4
 for i, (b, l) in enumerate(progs):

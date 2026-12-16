@@ -312,3 +312,12 @@ Lo que importa es que casi todas las vueltas quepan en un cuadro, no la media.
 - Créditos con desplazamiento fino vertical que «botaban»: el programa rehacía la lista y escribía VSCROL a destiempo. Solución: una lista fija
   (una sola dirección LMS y líneas seguidas en memoria) y la VBI cambia juntas la dirección y VSCROL antes de que se pinte el cuadro.
 - Truco «solo créditos»: el panel carga el programa del final con `P_CHAIN = $81`; el final ve la marca, enseña solo los créditos y vuelve al panel.
+- Enemigos dentro del decorado (las balas mueren en la pared y no les llegan): al nacer, recorrer la memoria de pantalla de las filas
+  de la franja (no `solidat` punto a punto: 30 llamadas cuestan un cuadro). Orden: franja propia o vecina libre de lado a lado, otra
+  franja libre, entrada libre, centro de la entrada libre; si nada, esperar y perder el resto de la oleada a los ~1,5 s para no retrasar
+  las siguientes. En vuelo, contar comprobaciones seguidas con el centro del cuerpo en sólido y reventar a la 4.ª (cruzar una columna
+  fina no debe matar). Medir con contadores en $05F0 y una versión OLD (comprobación desactivada) para comparar.
+- Chirrido al pasar de un programa a otro: la VBI nueva llamaba al reproductor con variables (BSS) que traían basura del programa
+  anterior. Silenciar y poner a cero el estado del sonido (sndoff) ANTES de instalar la VBI, en todos los caminos de arranque, no solo en el título.
+- Tablas que rellena un script en un binario ensamblado (PTAB del cargador): fijar su dirección con `.res $xxxx - *` en el fuente;
+  si el código crece dos bytes, una dirección escrita a mano en el script rompe el disco en silencio.

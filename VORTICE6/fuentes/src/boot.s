@@ -5,6 +5,7 @@
 ;   a partir de $2000 con el SIO del sistema y salta a su arranque. El bloque de $0580 pasa intacto.
 ; ===============================================================
 SIOV    = $E459
+SOUNDR  = $41                   ; 0 = SIO en silencio
 SETVBV  = $E45C
 SYSVBV  = $E45F
 XITVBV  = $E462
@@ -55,6 +56,7 @@ LOADER: sta prg                 ; $0710
         dex
         bpl @s
         sta AUDCTL
+        sta SOUNDR              ; sin el pitido de la carga (SIO) entre programas
         lda #$00
         sta COLOR4
         lda prg
@@ -134,6 +136,7 @@ psec:    .word 0
 pcnt:    .word 0
 prun:    .word 0
 pdst:    .word 0
-; tabla de programas: sector inicial, número de sectores, arranque (la rellena mkdisk.py)
+; tabla de programas: sector inicial, número de sectores, arranque (la rellena mkdisk.py en $0850)
+        .res $0850 - *, 0
 PTAB:   .res NPROG*6, 0
         .res $0880 - *, 0

@@ -53,6 +53,11 @@ Las instrucciones completas están en el Atlas.
   - FERRUM-9 y SATURNUS no cambian.
 - **Oleadas:** cinco patrones nuevos (por detrás, bucle, patrulla, carga y escalera).
 - **Unidad Cero:** solo aparece donde hay sitio y se le puede disparar, y se retira si el decorado se le echa encima.
+- **Sonido al empezar partida (diciembre 2026):** al pasar del panel a una fase (o de una fase a la siguiente) ya no suena un chirrido mientras sale el cartel de la fase: el programa de la fase arrancaba con restos de sonido en memoria. Además, el cargador del disco silencia el pitido de la carga (SIO) en máquinas reales.
+- **Enemigos y decorado (diciembre 2026):** las oleadas ya no salen dentro del decorado ni por franjas tapadas.
+  - Primero buscan su franja o la vecina libre de lado a lado; si no, otra franja libre; si no, una franja con la entrada libre.
+  - Si todas están tapadas, la oleada espera; si en 1,5 s no hay sitio, el resto de esa oleada se pierde.
+  - Un enemigo que se queda dentro del decorado más de un cuarto de segundo (allí las balas no le llegan) revienta contra él, sin puntos. Cruzar una columna fina no cuenta.
 - **Puertas de rayos de Saturno:** se encienden y se apagan; ya no se destruyen.
 - **Pinzas y muros de fuego:** dejan siempre su hueco en medio.
 - **Fase 2:** el leviatán del abismo ya se ve.
@@ -65,6 +70,7 @@ Todo se ha probado en el emulador atari800:
 - Partida automática encadenada en disco y en cartucho: intro, panel, las 5 fases, final y vuelta al panel con el récord. Se comprobó que pasan bien los puntos, las naves, el láser, el escudo, la dificultad y el récord.
 - De un GAME OVER, vuelta al panel; y si el panel se queda quieto, vuelve la intro.
 - Las balas enemigas siguen viéndose en las 5 fases con las oleadas nuevas.
+- Enemigos y decorado: partidas automáticas de las 5 fases contando cuánto tiempo pasan los enemigos dentro del decorado; con el cambio, casi ninguno se queda dentro, y salen casi tantos como antes (algo menos en la fase 3, donde el decorado tapa más). La velocidad del juego no empeora.
 - Arranque en PAL: panel de mando y partida.
 - Desde `fuentes/`, el disco, el cartucho y los XEX se reconstruyen idénticos byte a byte.
 

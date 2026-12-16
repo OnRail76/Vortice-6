@@ -197,9 +197,14 @@ WREM:   .res 48
 RKC:    .res 4              ; fase 3: rocas de la lluvia de escoria (columna, fila, tiempo)
 RKR:    .res 4
 RKT:    .res 4
+OCR:    .res MAXO           ; comprobaciones seguidas con el cuerpo dentro del decorado
 OPAT:   .res MAXO           ; patrón de movimiento de la oleada (0 = el propio del enemigo)
 sppat:  .res 1              ; patrón de la oleada en curso
 sbt:    .res 2              ; temporal del spawner · esperas de la UNIDAD CERO
+spsc:   .res 1              ; la entrada de la oleada estaba tapada por el decorado
+bflim:  .res 1              ; hasta qué x se mira la franja (52 = toda la pantalla)
+spyb:   .res 1              ; franja que se está probando
+bfn:    .res 1              ; líneas que se miran: 2 = las tres, 0 = solo la del centro
 SDUR:   .res 4              ; efectos: solo se usan los canales 3 y 4
 SFRQ:   .res 4
 SFST:   .res 4
@@ -293,7 +298,8 @@ start:  cld
         sta GPRIOR
         lda #$5F            ; M0/M1 x4 (disparos), M2/M3 x2 (balas)
         sta SIZEM
-        lda #<dli
+        jsr sndoff          ; antes de poner la VBI: la memoria trae restos del programa anterior
+        lda #<dli           ; (sin esto, al venir del panel sonaba basura hasta que empezaba la música)
         sta VDSLST
         lda #>dli
         sta VDSLST+1
@@ -559,6 +565,7 @@ gloop:  jsr waitfr
 .endif
         jsr capsule
         jsr objects
+        jsr crash
         jsr ebull
         jsr collide
         jsr render
@@ -1503,6 +1510,7 @@ newobj: sta tmp+5
         sta OP,x
 @init:  lda #0
         sta OPAT,x
+        sta OCR,x
         lda tmp+5
         sta OT,x
         tay
@@ -1593,38 +1601,80 @@ spawner:
         bne *+5
         jmp @nw
         dec spt
-        bne @x
-        lda spk
+        beq *+5
+        jmp @x
+        lda #0
+        sta spsc
+        lda #2
+        sta bfn
+        lda #52             ; 1.º su franja o la vecina, libres de lado a lado
+        sta bflim
+        jsr @two
+        bcs *+5
+        jmp @ok
+        jsr @any            ; 2.º cualquier otra franja libre de lado a lado
+        bcs *+5
+        jmp @ok
+        lda sppat           ; POR DETRÁS entra por la izquierda: solo franjas libres de lado a lado
+        cmp #1
+        bne *+5
+        jmp @wait
+        lda #148            ; 3.º cualquier franja con la entrada libre
+        sta bflim
+        jsr @any
+        bcs *+5
+        jmp @ok
+        lda #0              ; 4.º cualquier franja con el centro de la entrada libre
+        sta bfn             ;     (si luego se queda dentro del decorado, revienta)
+        lda #164
+        sta bflim
+        jsr @any
+        bcs *+5
+        jmp @ok
+        jmp @wait
+@any:   lda #3
+        sta spyb
+@ob:    ldy spyb
+        jsr @try
+        bcc @tr
+        dec spyb
+        bpl @ob
+        sec
+        rts
+@two:   lda spk
         and #1
         bne @alt
         ldy spb
         jsr @try
-        bcs *+5
-        jmp @ok
+        bcc @tr
         ldy spb2
-        jsr @try
-        bcs *+5
-        jmp @ok
-        jmp @wait
+        jmp @try
 @alt:   ldy spb2
         jsr @try
-        bcs *+5
-        jmp @ok
+        bcc @tr
         ldy spb
-        jsr @try
-        bcs *+5
-        jmp @ok
+        jmp @try
+@tr:    rts
 @wait:  lda #1
         sta spt
-        lda sptyp           ; UNIDAD CERO sin sitio: lo vuelve a mirar cada 8 cuadros y,
-        cmp #8              ; si en unos 5 s no lo encuentra, esa oleada se pierde
-        bne @x
-        lda #8
+        lda sptyp           ; UNIDAD CERO sin sitio, o entrada tapada por el decorado: lo vuelve
+        cmp #8              ; a mirar cada 8 cuadros y, si no hay sitio a tiempo, el resto de la oleada se pierde
+        beq @wt
+        lda spsc
+        beq @x
+@wt:    lda #8
         sta spt
-        inc sbt+1
+        inc sbt+1           ; UNIDAD CERO: unos 5 s · el resto: unos 1,5 s (no retrasa las oleadas siguientes)
         lda sbt+1
-        cmp #40
+        ldy sptyp
+        cpy #8
+        beq @w8
+        cmp #12
         bcc @x
+        bcs @wd
+@w8:    cmp #40
+        bcc @x
+@wd:
         lda #0
         sta spn
         sta sbt+1
@@ -1653,7 +1703,11 @@ spawner:
         lda #8
         ldx #212
         jmp newobj
-@t:     lda sppat
+@t:     jsr bfree           ; nunca dentro del decorado: la franja tiene que estar libre de lado a lado
+        bcc @tc
+        inc spsc
+        bcs @busy
+@tc:    lda sppat
         cmp #1
         bne @t3
         sty sbt             ; POR DETRÁS: nunca en la franja de la nave
@@ -1671,7 +1725,9 @@ spawner:
         jmp newobj
 @busy:  sec
         rts
-@ok:    lda spw
+@ok:    lda #0
+        sta sbt+1
+        lda spw
         sta OW,x
         lda sppat
         beq @k0
@@ -2105,6 +2161,118 @@ orem:   lda frame           ; flota: 0..6 líneas dentro de su franja
         bcs @r
         jmp escaped
 BOB:    .byte 0,1,2,3,4,3,2,1
+
+; ¿franja Y libre de decorado? -> C=1 si no (conserva Y)
+;   recorre la memoria de pantalla de x = bflim a x = 196 (52: la pantalla entera)
+;   en las filas de carácter 4.ª (centro), 2.ª y 5.ª de la franja (bfn = 2: las tres; 0: solo el centro)
+bfree:  sty tmp+2
+        lda bflim           ; byte de la ventana: (x + fine - 35) / 4, como solidat
+        clc
+        adc fine
+        sec
+        sbc #35
+        lsr a
+        lsr a
+        sta tmp+3
+        lda fine
+        clc
+        adc #161            ; 196 - 35
+        lsr a
+        lsr a
+        sta tmp+1
+        tya
+        asl a
+        asl a
+        sta tmp
+        ldx bfn
+@row:   lda tmp
+        clc
+        adc BFR,x
+        tay
+        lda ROWLL,y
+        sta src
+        lda ROWLH,y
+        sta src+1
+        ldy tmp+1
+@b:     lda (src),y
+        and #$7F
+        cmp solid0
+        bcs @r
+        dey
+        cpy tmp+3
+        bcs @b
+        dex
+        bpl @row
+        clc
+@r:     ldy tmp+2
+        rts
+BFR:    .byte 4,2,5
+
+; enemigo metido en el decorado (las balas no le llegan): revienta contra él, sin puntos ni sonido
+;   un objeto de cada cuatro por cuadro; mira el centro de su cuerpo; revienta si sigue dentro 4 veces seguidas
+crash:  lda frame
+        and #3
+        sta tmp+6
+        ldx #MAXO-1
+@l:     txa
+        and #3
+        cmp tmp+6
+        bne @n
+        lda OT,x
+        cmp #1
+        beq @c
+        cmp #2
+        beq @c
+        cmp #9
+        beq @c
+        cmp #10
+        bne @n
+@c:     lda OX,x
+        cmp #48
+        bcc @n
+        cmp #200
+        bcs @n
+        stx tmp+7
+        ldy OT,x
+        lda OHGT,y
+        lsr a
+        clc
+        adc OY,x
+        tay
+        lda OX,x
+        clc
+        adc #4
+        jsr solidat
+        ldx tmp+7
+        bcc @fr
+        inc OCR,x           ; cruzar una columna fina no cuenta: solo si sigue dentro ~1/4 s
+        lda OCR,x
+        cmp #4
+        bcc @n
+        ldy OW,x            ; la oleada ya no se completa
+        cpy #48
+        bcs @e
+        lda #$FF
+        sta WREM,y
+@e:
+.if FASE >= 4
+        lda OT,x
+        cmp #10             ; ESCRIBA: su raya se apaga con él
+        bne @e2
+        jsr escbk
+@e2:
+.endif
+        lda #5
+        sta OT,x
+        lda #0
+        sta OTM,x
+        sta OPAT,x
+        jmp @n
+@fr:    lda #0
+        sta OCR,x
+@n:     dex
+        bpl @l
+        rts
 
 ;  UNIDAD CERO: ¿franja Y libre? (sin decorado donde se planta y con línea de tiro desde la nave) C=1 si no
 ucfree: lda BTOP,y

@@ -46,7 +46,7 @@ El juego incluye oleadas por detrás, bucles, patrullas, cargas y escaleras; ene
 - [Música](VORTICE6/musica/): ocho grabaciones en MP3.
 - [Banco de trabajo](banco_de_trabajo_atari8bits/): utilidades, documentación y guía técnica.
 
-**Integridad del cartucho:** SHA-256 `6461f020a6e339973b32077c1ac84e2c5190c9ef13ecc22fbb09a171e202d278`.
+**Integridad del cartucho (revisión del 12 de diciembre de 2026):** SHA-256 `ced3281d8cde4a0a41cf9aa1583ab60157b06e881ad56dca484ee06ccbf26b88`.
 
 ## Créditos
 
