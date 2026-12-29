@@ -321,3 +321,27 @@ Lo que importa es que casi todas las vueltas quepan en un cuadro, no la media.
   anterior. Silenciar y poner a cero el estado del sonido (sndoff) ANTES de instalar la VBI, en todos los caminos de arranque, no solo en el título.
 - Tablas que rellena un script en un binario ensamblado (PTAB del cargador): fijar su dirección con `.res $xxxx - *` en el fuente;
   si el código crece dos bytes, una dirección escrita a mano en el script rompe el disco en silencio.
+
+## 14. Lo que se aprendió en Red Abyss y se aplicó a Vórtice 6 (diciembre 2026)
+
+- **Disonancias en el POKEY:** con ondas cuadradas puras, una segunda menor, un tritono o una séptima mayor entre dos canales
+  baten y suenan a desafinado, aunque cada nota esté bien afinada. El sitio típico es un eco (la melodía repetida con retraso):
+  al cambiar el acorde, la nota atrasada queda encima del acorde nuevo. `audio/musica.py` tiene dos filtros:
+  `eco()` calla la nota del eco si choca con el bajo o con la melodía, y `limpia3()` calla cualquier nota sostenida del canal 4
+  que choque con el bajo. Mide antes y después contando semicorcheas con choque (en V6 pasaron de cientos a cero).
+- **Agudos:** por encima de C6 la tabla de 8 bits a 64 kHz desafina de 25 a 50 cents. Nada de arpegios de +24 en esa zona.
+- **Efectos:** un disparo de tono puro que barre se mete en la música; con ruido ($80) no choca.
+- **Oleadas en formación** con solo 2 sprites por franja: espejo (b y 3-b), columna (tres franjas seguidas) y flecha (punta y alas).
+  Antes de salir, la formación busca una colocación girando las franjas, con la entrada libre (centro de la franja) y con un hueco
+  de sprite por miembro; si en ~1 s no la hay, sale en cadena. Oleada entera = bonus.
+- **La cola de oleadas no debe esperar a nada lento:** un enemigo que se queda en pantalla (la Unidad Cero) va a su propia cola
+  (`ucpend`); si no, retrasa todas las de detrás y las últimas no llegan antes del jefe. Medir las oleadas alcanzadas al final
+  del recorrido con el bot (`VEROLA=1`).
+- **Cápsulas alcanzables:** como viajan con el decorado, basta con comprobar al nacer que hay pasillo libre a su altura desde
+  la nave hasta ellas (`corr`). Si el decorado se mueve (paredes que respiran), recolocarlas cuando quedan tapadas.
+- **Objetos que no son enemigos** (MICHI): excluirlos del disparo (`shothit`) además de darles su recogida en `collide`.
+- **Memoria:** las tablas DLI fijas en $9400-$983F dejaban $9000-$93FF para variables; moviendo las variables a $9840 el código
+  gana 1 KB. En la intro, el panel comprimido cabe en el hueco que dejaba la alineación antes de la imagen: 10 sectores menos.
+  Un `fill = yes` al final de un programa son sectores de ceros en el disco.
+- **Bot (`arnes/bot.c`):** juega leyendo la memoria; `SEEK=1` va derecho a cápsulas y MICHI, `FOTO=n` guarda pantallas,
+  `VEROLA=1` traza la cola de oleadas. Ojo: si la partida acaba y vuelve a empezar, los contadores del final ya no valen.

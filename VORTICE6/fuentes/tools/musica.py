@@ -47,7 +47,7 @@ ins('ecopul',  0xA0, 0, [5, 5, 4, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 0])
 ins('ecosie',  0xA0, 0, [3, 4, 5, 5, 4, 4, 4, 4, 3, 3, 3, 3, 3, 2], wob=1)
 ins('padmen',  0xA0, 0, [2, 3, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4], arp=(0, 3, 7, 12))
 ins('padmay',  0xA0, 0, [2, 3, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4], arp=(0, 4, 7, 12))
-ins('campana', 0xA0, 0, [13, 10, 8, 7, 6, 5, 5, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 0], arp=(0, 19, 12, 24))
+ins('campana', 0xA0, 0, [13, 10, 8, 7, 6, 5, 5, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 0], arp=(0, 12, 19, 12))   # sin el +24: dos octavas arriba el POKEY desafina medio semitono
 ins('coro',    0xA0, 0, [1, 2, 3, 4, 5, 6, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 5], arp=(0, 12, 7, 12), wob=1)
 ins('piano',   0xA0, 0, [12, 10, 9, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 0])
 ins('tom',     0xA0, 2, [13, 11, 9, 7, 6, 5, 4, 3, 2, 1, 0], fix=90, sld=6)
@@ -103,8 +103,20 @@ def acordes(raiz, ran):
     return '%s:%d . %s:%d %s:%d . %s:%d . %s:%d %s:%d . %s:%d . %s:%d %s:%d . %s:%d' % ((raiz, ran) * 10)
 
 def eco(tema, desde, hasta, retardo=3, mapa={0: 0, 1: 1}):
-    """el canal 3 repite el canal 0 con 3 semicorcheas de retraso (eco de 'dotted eighth')"""
+    """el canal 3 repite el canal 0 con 3 semicorcheas de retraso (eco de 'dotted eighth').
+    Filtro de consonancia: la nota atrasada se calla si, en ese momento, choca con el bajo
+    (segunda, tritono o séptima) o con la nota que ya está cantando el canal 0 (segunda o séptima).
+    Sin él, al cambiar el acorde el eco se quedaba sonando encima del acorde nuevo: sonaba atonal."""
     plano = [t for comp in tema.can[0] for t in comp]
+    bajo = [t for comp in tema.can[1] for t in comp]
+    def suena(pista, i):             # nota MIDI que está sonando en la semicorchea i (o None)
+        while i >= 0:
+            t = pista[i]
+            if t == '-': return None
+            if t != '.': return midi(t.split(':')[0])
+            i -= 1
+        return None
+    cur = None                       # nota del eco que está sonando
     for b in range(desde, hasta):
         fila = []
         for k in range(16):
@@ -113,8 +125,20 @@ def eco(tema, desde, hasta, retardo=3, mapa={0: 0, 1: 1}):
             if t not in '.-':
                 n, s = (t.split(':') + ['0'])[:2]
                 t = '%s:%d' % (n, mapa.get(int(s), 0))
+                cur = midi(n)
+            elif t == '-':
+                cur = None
+            if cur is not None:
+                j = b * 16 + k
+                ba, le = suena(bajo, j), suena(plano, j)
+                if (ba is not None and (cur - ba) % 12 in (1, 2, 6, 10, 11)) or \
+                   (le is not None and le != cur and (cur - le) % 12 in (1, 2, 10, 11)):
+                    t = '-'
+                    cur = None
+                    ECO_CALLA[0] += 1
             fila.append(t)
         tema.can[3][b] = fila
+ECO_CALLA = [0]
 
 # ================================================================ FASE 1 · Re menor · ~138 BPM
 def fase1():
@@ -519,11 +543,41 @@ if os.environ.get('V6TEMAS'):          # grabaciones: otros temas en las ranuras
     TEMAS = [EXTRA[n]() for n in os.environ['V6TEMAS'].split(',')]
 
 # ---------------------------------------------------------------- salida
+def limpia3(T):
+    """última pasada: una nota sostenida del canal 3 (eco, pad, campana) se calla en cuanto choca con
+    el bajo (segunda menor, tritono o séptima mayor contra la nota que suena en el canal 1).
+    El POKEY da ondas cuadradas puras: esos intervalos baten y suenan a desafinado."""
+    p1 = [t for comp in T.can[1] for t in comp]
+    def raiz(i):
+        while i >= 0:
+            t = p1[i]
+            if t == '-': return None
+            if t != '.': return midi(t.split(':')[0])
+            i -= 1
+        return None
+    cur = None
+    calladas = 0
+    for b, comp in enumerate(T.can[3]):
+        for k, t in enumerate(comp):
+            if t == '-': cur = None
+            elif t != '.':
+                n, sl = (t.split(':') + ['0'])[:2]
+                ins = INS[T.ran[3][int(sl)]]
+                cur = None if ins['tab'] == 2 else [midi(n) + a for a in ins['arp']]
+            if cur:
+                r = raiz(b * 16 + k)
+                if r is not None and any((x - r) % 12 in (1, 6, 11) for x in cur):
+                    comp[k] = '-'
+                    cur = None
+                    calladas += 1
+    return calladas
+
 def main():
     L = ['; generado por tools/musica.py · no editar', '']
     pats, pid = [], {}
     temas = []
     for T in TEMAS:
+        limpia3(T)
         n = len(T.can[0])
         assert all(len(c) == n for c in T.can), T.nombre
         compases = []

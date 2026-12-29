@@ -216,12 +216,41 @@ for r in range(20):
 
 # ---- oleadas (por franja)
 W = NV.WAVES
+# ---- oleadas «de recreativa japonesa»: formaciones reconocibles en vez de goteo
+#   octavo campo (opcional): '' cadena · 'L' columna · 'X' espejo · 'V' flecha. Sin él, se reparte solo:
+#   los enemigos pequeños (tipo 1) sin patrón rotan cadena apretada, espejo, columna y flecha;
+#   los medianos (2 y 9) alternan cadena y espejo. Oleada entera = BONUS de 1000.
+def _arcade(W):
+    out, c1, c2 = [], 0, 0
+    for w in W:
+        pos, t, n, b, g, cap = w[:6]
+        pat = w[6] if len(w) > 6 else ''
+        frm = w[7] if len(w) > 7 else None
+        T_ = TYP[t]
+        if frm is None:
+            frm = ''
+            if T_ == 1 and not pat and n >= 3:
+                frm = ('', 'X', 'L', 'V')[c1 % 4]; c1 += 1
+            elif T_ in (2, 9) and not pat and n >= 2:
+                frm = ('', 'X')[c2 % 2]; c2 += 1
+        if frm == 'L': n = min(n, 3)   # columna de tres: cabe entre techo y suelo
+        if frm == 'V': n = 3           # flecha: punta y dos alas
+        if frm == 'X': n = min(4, n + (n & 1))
+        if frm == '' and T_ == 1 and not pat: g = max(16, round(g * 0.75))   # cadena más apretada
+        assert not frm or (T_ in (1, 2, 9) and not pat), ('formación solo para comunes sin patrón', w)
+        out.append((pos, t, n, b, g, cap, pat, frm))
+    return out
 TYP = {1: {'R': 1, 'C': 2, 'M': 8}, 2: {'J': 1, 'R': 2, 'M': 8, 'A': 9}, 3: {'A': 1, 'S': 2, 'M': 8, 'P': 9}, 4: {'A': 1, 'G': 2, 'M': 8, 'V': 9, 'E': 10}, 5: {'G': 1, 'L': 2, 'M': 8, 'S': 10}}[FASE]
 emit('FASE = %d' % FASE)
+W = _arcade(W)
+TYP['K'] = 12
+# MICHI sale una vez por fase, hacia el 60 % del recorrido (fuera de la zona del jefe)
+_mp = sorted(w[0] for w in W)[int(len(W) * 0.6)] + 3
+W = sorted(W + [(_mp, 'K', 1, 1, 1, '', '', '')])
 # ---- curva de dificultad (Euroshooter: dura pero justa, sube fase a fase)
 #   BULXTRA: velocidad extra de las balas enemigas · FAIRD: distancia mínima de nacimiento por delante de la nave
 #   UZWAIT: cuadros entre disparos de la UNIDAD CERO · HPX: vida extra de los enemigos comunes · GAPF: densidad de oleadas
-DIF = {1: (0, 0, 70, 1.00), 2: (0, 0, 62, 0.92), 3: (1, 1, 54, 0.85), 4: (1, 1, 46, 0.80), 5: (2, 2, 40, 0.75)}[FASE]
+DIF = {1: (0, 0, 58, 1.00), 2: (0, 0, 52, 0.92), 3: (1, 1, 46, 0.85), 4: (1, 1, 40, 0.80), 5: (2, 2, 34, 0.75)}[FASE]   # UNIDAD CERO más dura: dispara antes
 BULXTRA, HPX, UZWAIT, GAPF = DIF
 emit('BULXTRA = %d' % BULXTRA)
 emit('FAIRD = %d' % (32 + 6 * BULXTRA))
@@ -252,13 +281,27 @@ emit('WVTYP: .byte ' + ','.join('%d' % TYP[w[1]] for w in W))
 emit('WVN: .byte ' + ','.join('%d' % w[2] for w in W))
 emit('WVB: .byte ' + ','.join('%d' % w[3] for w in W))
 emit('WVB2: .byte ' + ','.join('%d' % (w[3] + 1 if w[3] < 3 else 2) for w in W))
-emit('WVGAP: .byte ' + ','.join('%d' % (w[4] if w[4] <= 1 else max(16, round(w[4] * GAPF))) for w in W))
+# separación entre enemigos de una oleada: la del diseño, pero sin pasarse del tiempo que hay hasta la
+#   oleada siguiente (8 cuadros por columna): si no, las oleadas se encadenaban con retraso y las últimas
+#   de cada fase no llegaban a salir antes del jefe
+def _gaps(W):
+    out = []
+    for i, w in enumerate(W):
+        g = w[4] if w[4] <= 1 else max(16, round(w[4] * GAPF))
+        if w[2] > 1 and g > 1:
+            nxt = [v[0] for v in W[i + 1:] if v[0] > w[0]]
+            if nxt:
+                g = max(12, min(g, int((nxt[0] - w[0]) * 8 * 0.8 / (w[2] - 1))))
+        out.append(g)
+    return out
+emit('WVGAP: .byte ' + ','.join('%d' % g for g in _gaps(W)))
 emit('WVDROP: .byte ' + ','.join('%d' % {'': 0, 'P': 3, 'S': 4}[w[5]] for w in W))
 # patrones de oleada (7.º campo, opcional): D por detrás · B bucle · Q patrulla · C carga · E escalera
 PAT = {'': 0, 'D': 1, 'B': 2, 'Q': 3, 'C': 4, 'E': 5}
 for w in W:
     if len(w) > 6 and w[6]:
         assert TYP[w[1]] in (1, 2, 9) and not (FASE == 4 and w[1] == 'E'), ('patrón solo para enemigos comunes', w)
+emit('WVFRM: .byte ' + ','.join('%d' % {'': 0, 'L': 1, 'X': 2, 'V': 3}[w[7]] for w in W))
 emit('WVPAT: .byte ' + ','.join('%d' % PAT[w[6] if len(w) > 6 else ''] for w in W))
 emit('CIRX: .byte ' + ','.join('%d' % (round(20 * math.cos(2 * math.pi * i / 64)) & 255) for i in range(64)))
 emit('CIRY: .byte ' + ','.join('%d' % round(10 - 10 * math.sin(2 * math.pi * i / 64)) for i in range(64)))
@@ -277,6 +320,12 @@ def pl(rows, on, shift=0, n=11):
         o.append(v)
     return (o + [0] * n)[:n]
 emit('; ---- sprites (11 bytes)')
+# MICHI, el gato de la casa, flotando en su casco espacial: crema casi blanco (P2), casco azul claro (P3),
+#   los ojos (las dos a la vez) salen azul grisáceo como los suyos; en el 2.º cuadro guiña y mueve las orejas
+MICHI = (['.bbbbbb.', 'b.a..a.b', 'baa..aab', 'baaaaaab', 'bacaacab', 'baaaaaab', 'b.aaaa.b', '.b.aa.b.', '..bbbb..', '...aa...', '..a..a..'],
+         ['.bbbbbb.', 'ba....ab', 'baa..aab', 'baaaaaab', 'baaaacab', 'baaaaaab', 'b.aaaa.b', '.b.aa.b.', '..bbbb..', '...aa...', '.a....a.'])
+bl(pl(MICHI[0], 'ac'), lab='SH_MIC_A'); bl(pl(MICHI[0], 'bc'), lab='SH_MIC_B')
+bl(pl(MICHI[1], 'ac'), lab='SH_MIC_C'); bl(pl(MICHI[1], 'bc'), lab='SH_MIC_D')
 for k in ('A', 'B'):
     bl(pl(S.SHIP[k], 'ac', 0), lab='SHIP_%s_P0' % k)
     bl(pl(S.SHIP[k], 'bc', 4), lab='SHIP_%s_P1' % k)
@@ -417,11 +466,12 @@ TAB = {0: ((0, 0, 0, 0, 0, 0, 0, 0), ['SH_ORB'] * 4, (0, 0)),
        5: ((11, 8, 8, 0, 0, 0, 0, 1), ['SH_BOOM0'] * 4, (0x3E, 0x3E)),
        6: ((11, 7, 6, 0, 0, 0, 8, 1), ['SH_ORB'] * 4, (0x0E, 0x0E) if FASE == 1 else (0xAC, 0xAC)),
        7: ((11, 7, 6, 0, 0, 0, 8, 1), ['SH_DEBR'] * 4, (0x2A, 0x2A) if FASE == 1 else (0x0E, 0x0E)),
-       8: ((24, 12, 22, 1, 4, 0, 4, 8 + 2 * (FASE - 1)), ['SH_MEC_A', 'SH_MEC_B', 'SH_MEC_C', 'SH_MEC_D'], (0x4A, 0x0C) if FASE == 5 else mecha.MECHA_COL),   # fase 5: carne roja y acero
+       8: ((24, 12, 22, 1, 4, 0, 4, 12 + 2 * (FASE - 1)), ['SH_MEC_A', 'SH_MEC_B', 'SH_MEC_C', 'SH_MEC_D'], (0x4A, 0x0C) if FASE == 5 else mecha.MECHA_COL),   # fase 5: carne roja y acero
        9: (PROP[9], T9, C9),
        10: (PROP10, T10, C10),             # ESCRIBA (fase 4)
-       11: (PROP11, T11, C11)}             # NODO de jade de la puerta ceremonial (fase 4)
-NT = 12
+       11: (PROP11, T11, C11),             # NODO de jade de la puerta ceremonial (fase 4)
+       12: ((11, 8, 9, 1, 0, 0, 16, 1), ['SH_MIC_A', 'SH_MIC_B', 'SH_MIC_C', 'SH_MIC_D'], (0x0C, 0x98))}   # MICHI en su casco: crema casi blanco, casco azul, ojos azul grisáceo
+NT = 13
 for k, nm in enumerate(('OHGT', 'OWID', 'OHIT', 'OPAIR', 'OPOFS', 'OSIZE', 'OFRM', 'OHP')):
     emit('%s: .byte %s' % (nm, ','.join('%d' % TAB[t][0][k] for t in range(NT))))
 emit('SHL: .byte ' + ','.join('<' + TAB[t][1][i] for t in range(NT) for i in range(4)))

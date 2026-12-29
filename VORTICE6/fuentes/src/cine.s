@@ -1551,4 +1551,7 @@ mbeep:  lda bp
 @r:     rts
 .endif
 
+.if CINE = 1
+MUSSEG = 1
+.endif
         .include "music.s"

@@ -193,7 +193,7 @@ LHM0:   .res 2
 LHM1:   .res 2
 LHM2:   .res 2
 LHM3:   .res 2
-WREM:   .res 48
+WREM:   .res 96             ; enemigos que faltan por oleada ($FF: ya no se completa)
 RKC:    .res 4              ; fase 3: rocas de la lluvia de escoria (columna, fila, tiempo)
 RKR:    .res 4
 RKT:    .res 4
@@ -204,6 +204,10 @@ sbt:    .res 2              ; temporal del spawner · esperas de la UNIDAD CERO
 spsc:   .res 1              ; la entrada de la oleada estaba tapada por el decorado
 bflim:  .res 1              ; hasta qué x se mira la franja (52 = toda la pantalla)
 spyb:   .res 1              ; franja que se está probando
+ucpend: .res 1              ; UNIDADES CERO esperando sitio (no frenan la cola de oleadas)
+spfrm:  .res 1              ; formación de la oleada: 0 cadena · 1 columna · 2 espejo · 3 flecha
+spm:    .res 1              ; miembro de la formación que toca
+spng:   .res 1              ; cuadros hasta el siguiente miembro
 bfn:    .res 1              ; líneas que se miran: 2 = las tres, 0 = solo la del centro
 SDUR:   .res 4              ; efectos: solo se usan los canales 3 y 4
 SFRQ:   .res 4
@@ -979,6 +983,7 @@ setgame:
         sta fine
         sta arena
         sta wv
+        sta ucpend
         sta spn
         sta spk
         sta pcap
@@ -1597,7 +1602,13 @@ freeobj:
 
 ; oleadas: alterna entre su franja y la vecina; si no hay hueco, espera
 spawner:
-        lda spn
+        lda ucpend
+        beq @nu
+        lda frame
+        and #7
+        bne @nu
+        jsr ucspawn
+@nu:    lda spn
         bne *+5
         jmp @nw
         dec spt
@@ -1605,7 +1616,10 @@ spawner:
         jmp @x
         lda #0
         sta spsc
-        lda #2
+        lda spfrm
+        beq @chain
+        jmp @form
+@chain: lda #2
         sta bfn
         lda #52             ; 1.º su franja o la vecina, libres de lado a lado
         sta bflim
@@ -1655,6 +1669,135 @@ spawner:
         ldy spb
         jmp @try
 @tr:    rts
+; ---- FORMACIONES (oleadas de enemigos comunes, sin patrón propio): cada miembro tiene su franja
+;   COLUMNA: franjas seguidas a la vez (escalonadas 4 cuadros) · ESPEJO: parejas en franjas simétricas
+;   FLECHA: el centro primero y las alas detrás. Un miembro cuya franja está tapada no sale.
+@form:  lda spm             ; antes del primer miembro: busca una colocación (girando las franjas)
+        bne @f0             ; con todas sus franjas de entrada libres; si no la hay, espera un poco
+        lda #0              ; a que pase el decorado y, si sigue tapado, sale en cadena
+        sta bfn             ; (mira el centro de cada franja: las cuevas rozan los bordes)
+        lda #148
+        sta bflim
+        lda #4
+        sta spyb
+@fp:    lda spn
+        sta sbt
+@fc:    dec sbt
+        bmi @f0
+        ldy sbt
+        jsr @fbnd
+        jsr bfree
+        bcs @fn
+        tya                 ; y con huecos de sprite libres: uno por miembro en esa franja
+        asl a               ; (dos por franja; el ESPEJO de cuatro pone dos en cada una)
+        tax
+        lda SLOT,x
+        beq @f1
+        lda SLOT+1,x
+        bne @fn
+        beq @f2
+@f1:    lda SLOT+1,x
+        beq @fc             ; los dos libres
+@f2:    lda spn             ; solo uno libre: vale si en esa franja va un único miembro
+        cmp #4
+        bcc @fc
+        lda spfrm
+        cmp #2
+        bne @fc
+@fn:    lda spb
+        clc
+        adc #1
+        and #3
+        sta spb
+        dec spyb
+        bne @fp
+        inc sbt+1
+        lda sbt+1
+        cmp #16             ; ~1 s mirando cada 4 cuadros
+        bcs @fbk
+        lda #4
+        sta spt
+        rts
+@fbk:   lda #0
+        sta sbt+1
+        sta spfrm
+        jmp @chain
+@f0:    ldy spm
+        jsr @fbnd
+        jmp @fb
+; Y = miembro -> Y = su franja, A = cuadros hasta el siguiente
+@fbnd:  lda spfrm
+        cmp #1
+        bne @fx
+        tya                 ; COLUMNA
+        clc
+        adc spb
+        and #3
+        tay
+        lda #4
+        rts
+@fx:    cmp #2
+        bne @fv
+        tya                 ; ESPEJO
+        and #1
+        bne @fx1
+        ldy spb
+        lda #2
+        rts
+@fx1:   lda #3
+        sec
+        sbc spb
+        tay
+        lda spgap
+        rts
+@fv:    lda FVG,y           ; FLECHA: la punta en la franja del medio y las alas detrás, a la vez
+        pha
+        tya
+        clc
+        adc FVB,y
+        adc spb
+        and #3
+        tay
+        pla
+        rts
+@fb:    sta spng
+        sty spyb
+        lda #2              ; su franja, libre de lado a lado o al menos con la entrada libre
+        sta bfn
+        lda #52
+        sta bflim
+        jsr @try
+        bcc @fok
+        lda sppat
+        cmp #1
+        beq @ff
+        lda #0
+        sta spsc
+        sta bfn
+        lda #148
+        sta bflim
+        ldy spyb
+        jsr @try
+        bcc @fok
+@ff:    lda spsc            ; tapada por el decorado: ese miembro no sale
+        bne @fskip
+        lda #1              ; huecos de la franja ocupados: lo reintenta (como mucho un segundo)
+        sta spt
+        inc sbt+1
+        lda sbt+1
+        cmp #60
+        bcc @fr
+@fskip: ldy spw
+        lda #$FF            ; la formación ya no queda completa
+        sta WREM,y
+        lda #0
+        sta sbt+1
+        inc spm
+        dec spn
+        lda spng
+        sta spt
+@fr:    rts
+@fok:   jmp @ok
 @wait:  lda #1
         sta spt
         lda sptyp           ; UNIDAD CERO sin sitio, o entrada tapada por el decorado: lo vuelve
@@ -1762,9 +1905,32 @@ spawner:
         sta ODY,x           ; disparos hechos
 @k:     inc spk
         dec spn
-        lda spgap
+        lda spfrm
+        beq @kg
+        inc spm
+        lda spng
+        bne @ks
+@kg:    lda spgap
+@ks:    sta spt
+        ldx wv              ; ¿ya toca la oleada siguiente? entonces el resto de esta sale más junto
+        cpx #NWAVES         ; (si no, las oleadas se van retrasando y las últimas no llegan a salir)
+        bcs @kr
+        lda coarse+1
+        cmp WVCH,x
+        bcc @kr
+        bne @kh
+        lda coarse
+        cmp WVCL,x
+        bcc @kr
+@kh:    lda spt
+        lsr a
+        cmp #6
+        bcs *+4
+        lda #6
+        cmp spt
+        bcs @kr
         sta spt
-        rts
+@kr:    rts
 @nw:    ldx wv
         cpx #NWAVES
         bcc *+5
@@ -1778,10 +1944,36 @@ spawner:
         cmp WVCL,x
         bcs *+5
         jmp @x
-@go:    lda #0
+@go:    lda WVTYP,x         ; MICHI: no es una oleada, sale como las cápsulas (siempre en sitio
+        cmp #12             ; libre y alcanzable); espera a que no haya otra cápsula pendiente
+        bne @gn
+        lda pcap
+        beq *+5
+        jmp @x
+        lda #12
+        sta pcap
+        lda #180
+        sta pcx
+        inc wv
+        rts
+@gn:    cmp #8              ; UNIDAD CERO: se apunta y la cola sigue (antes esperaba a que se fuera
+        bne @gu             ; la anterior y retrasaba todas las oleadas de detrás)
+        lda #$FF
+        sta WREM,x
+        lda ucpend
+        cmp #2
+        bcs *+5
+        inc ucpend
+        inc wv
+        rts
+@gu:    lda #0
         sta sbt+1
         lda WVPAT,x
         sta sppat
+        lda WVFRM,x
+        sta spfrm
+        lda #0
+        sta spm
         lda WVTYP,x
         sta sptyp
         lda WVN,x
@@ -1820,6 +2012,9 @@ spawner:
         inc wv
         rts
 
+FVB:    .byte 1,255,0       ; flecha: franja respecto a spb (miembro + FVB): punta +1, alas +0 y +2
+FVG:    .byte 8,1,1         ; y cuadros hasta el siguiente
+
 ; cápsula pendiente: espera a una franja entera libre
 capsule:
 .ifdef PRUEBACAP2
@@ -1840,7 +2035,8 @@ capsule:
 @d0:
 .endif
         lda pcap
-        beq @r
+        bne *+5
+        jmp @r
         lda shipx           ; siempre por delante de la nave (40 color clocks como mínimo)
         clc
         adc #40
@@ -1895,6 +2091,22 @@ capsule:
         bcc @r
         lda #0
         sta pcrow
+        ldy pcbt            ; y alcanzable: pasillo libre a su altura desde la nave hasta ella
+        jsr corr
+        bcc @cok
+        lda pcx             ; tapado: prueba 16 más cerca (y, al llegar a la nave, otra vez desde el borde)
+        sec
+        sbc #16
+        sta pcx
+        lda shipx
+        clc
+        adc #40
+        cmp pcx
+        bcc @r
+        lda #196
+        sta pcx
+        rts
+@cok:
         ldy pcbt
         lda pcap
         ldx pcx
@@ -1911,6 +2123,57 @@ capsule:
         lda #0
         sta pcap
         rts
+
+; ¿pasillo libre en la franja Y, a la altura de la cápsula (filas 3.ª y 4.ª), desde delante
+;   de la nave (x + 12) hasta la cápsula (pcx - 8)? C = 1 si hay decorado en medio
+;   la cápsula va con el decorado: si nace con el pasillo libre, la nave siempre llega a ella
+corr:   tya
+        asl a
+        asl a
+        sta tmp
+        lda shipx
+        clc
+        adc #12
+        adc fine
+        sec
+        sbc #35
+        bcs *+4
+        lda #0
+        lsr a
+        lsr a
+        sta tmp+3
+        lda pcx
+        clc
+        adc fine
+        sec
+        sbc #43
+        lsr a
+        lsr a
+        sta tmp+1
+        cmp tmp+3
+        bcc @ok
+        ldx #1
+@row:   lda tmp
+        clc
+        adc CRR,x
+        tay
+        lda ROWLL,y
+        sta src
+        lda ROWLH,y
+        sta src+1
+        ldy tmp+1
+@b:     lda (src),y
+        and #$7F
+        cmp solid0
+        bcs @r
+        dey
+        cpy tmp+3
+        bcs @b
+        dex
+        bpl @row
+@ok:    clc
+@r:     rts
+CRR:    .byte 3,4
 
 ; ¿cabe una cápsula en la franja Y con x = pcx, con margen alrededor? C = 0 libre
 ;   6 x 5 puntos: x-6 .. x+14 cada 4 · y = arriba-6 .. abajo+7 cada 6 (la cápsula ocupa BTOP+10 .. +21)
@@ -2002,7 +2265,9 @@ objects:
         jsr onod
         jmp @nx
 .endif
-@t5:    cmp #5
+@t5:    cmp #12             ; MICHI va con el decorado, como las cápsulas
+        beq @cm
+        cmp #5
         bne @t4
         inc OTM,x
         lda OTM,x
@@ -2012,7 +2277,7 @@ objects:
         jmp @nx
 @t4:    cmp #6
         bcs @mv
-        lda frame           ; cápsulas: van con el decorado
+@cm:    lda frame           ; cápsulas: van con el decorado
         and #1
         bne @nx
         dec OX,x
@@ -2023,7 +2288,8 @@ objects:
         jmp @nx
 @mv:    jsr omove
 @nx:    dex
-        bpl @l
+        bmi *+5
+        jmp @l
         rts
 
 .if FASE = 1
@@ -2080,7 +2346,7 @@ ocha:   dec OX,x
 @r:     rts
 
 .endif
-; UNIDAD CERO (mecha): entra, flota en su franja, avisa (destello) y dispara apuntando; 3 veces y se va
+; UNIDAD CERO (mecha): entra, flota en su franja, avisa (destello) y dispara en abanico de dos; 5 veces y se va
 orem:   lda frame           ; flota: 0..6 líneas dentro de su franja
         lsr a
         lsr a
@@ -2103,7 +2369,8 @@ orem:   lda frame           ; flota: 0..6 líneas dentro de su franja
         sta OTM,x
 @r:     rts
 @s1:    cmp #4
-        beq @leave
+        bne *+5
+        jmp @leave
         lda frame           ; el decorado se le echa encima: se marcha antes
         and #7
         bne @nb
@@ -2134,20 +2401,42 @@ orem:   lda frame           ; flota: 0..6 líneas dentro de su franja
         ldx #1
         bcs @f
         ldx #$FF
-@f:     lda tmp+7
+@f:     stx tmp+6           ; dy de la bala apuntada
+        lda tmp+7
         tay
         lda OX,y
         ldy tmp+1
         jsr fireb
         ldx tmp+7
         bcs @r              ; sin hueco o demasiado cerca: sigue avisando
+        ; segunda bala en abanico (el motor tiene dos balas enemigas): si apunta recto, se abre
+        ; arriba o abajo según la ráfaga; si apunta en diagonal, la otra va recta
+        lda #$FD
+        sta tmp+3
+        ldy tmp+6
+        beq @rc
+        ldy #0
+        beq @f2
+@rc:    ldy #1
+        lda ODY,x
+        and #1
+        beq @f2
+        ldy #$FF
+@f2:    tya
+        tax
+        ldy tmp+7
+        lda OX,y
+        ldy tmp+1
+        jsr fireb
+        ldx tmp+7
         jsr sfxtur
         lda #0
         sta OTM,x
         inc ODY,x
         lda ODY,x
-        cmp #3
-        bcc @r
+        cmp #5              ; cinco ráfagas antes de irse (antes tres)
+        bcs *+5
+        jmp @r
         lda #4
         sta OS,x
         rts
@@ -2158,7 +2447,8 @@ orem:   lda frame           ; flota: 0..6 líneas dentro de su franja
         dec OX,x
 @l2:    lda OX,x
         cmp #36
-        bcs @r
+        bcc *+5
+        jmp @r
         jmp escaped
 BOB:    .byte 0,1,2,3,4,3,2,1
 
@@ -2217,13 +2507,20 @@ crash:  lda frame
 @l:     txa
         and #3
         cmp tmp+6
-        bne @n
+        beq *+5
+        jmp @n
         lda OT,x
         cmp #1
         beq @c
         cmp #2
         beq @c
         cmp #9
+        beq @c
+        cmp #3              ; cápsulas y MICHI: el decorado que se mueve (paredes que respiran,
+        beq @c              ; lluvia de escoria) puede taparlas: se vuelven a colocar en sitio libre
+        cmp #4
+        beq @c
+        cmp #12
         beq @c
         cmp #10
         bne @n
@@ -2249,8 +2546,22 @@ crash:  lda frame
         lda OCR,x
         cmp #4
         bcc @n
-        ldy OW,x            ; la oleada ya no se completa
-        cpy #48
+        lda OT,x
+        cmp #3
+        beq @rq
+        cmp #4
+        beq @rq
+        cmp #12
+        bne @en
+@rq:    ldy pcap            ; cápsula enterrada: otra vez a la cola (si no hay otra esperando)
+        bne @n
+        sta pcap
+        lda OX,x
+        sta pcx
+        jsr freeobj
+        jmp @n
+@en:    ldy OW,x            ; la oleada ya no se completa
+        cpy #96
         bcs @e
         lda #$FF
         sta WREM,y
@@ -2271,7 +2582,36 @@ crash:  lda frame
 @fr:    lda #0
         sta OCR,x
 @n:     dex
-        bpl @l
+        bmi *+5
+        jmp @l
+        rts
+
+; UNIDAD CERO pendiente: de una en una, donde haya sitio libre de decorado y se le pueda disparar
+ucspawn:
+        ldx #MAXO-1
+@m:     lda OT,x
+        cmp #8
+        beq @r
+        dex
+        bpl @m
+        ldy #3
+@b:     sty sbt
+        jsr ucfree
+        bcc @ok
+        ldy sbt
+        dey
+        bpl @b
+@r:     rts
+@ok:    ldy sbt
+        lda #8
+        ldx #212
+        jsr newobj
+        bcs @r
+        dec ucpend
+        lda #168
+        sta ODX,x           ; x donde se para
+        lda #0
+        sta ODY,x           ; ráfagas hechas
         rts
 
 ;  UNIDAD CERO: ¿franja Y libre? (sin decorado donde se planta y con línea de tiro desde la nave) C=1 si no
@@ -2459,8 +2799,18 @@ ppat:   lda OS,x
 @r:     rts
 @h:     cmp #2
         beq @back
+        cmp #3
+        beq @flee
         inc OTM,x
         lda OTM,x
+        and #7              ; plantada: si el decorado se le viene encima, se escapa por la izquierda
+        bne @z
+        jsr ucblk
+        bcc @z
+        lda #3
+        sta OS,x
+        rts
+@z:     lda OTM,x
         and #63
         tay
         lda OBT,x
@@ -2484,6 +2834,13 @@ ppat:   lda OS,x
         sta OX,x
         cmp #214
         bcc @r
+        jmp escaped
+@flee:  lda OX,x
+        sec
+        sbc #3
+        sta OX,x
+        cmp #36
+        bcs @r
         jmp escaped
 
 ; CARGA: entra despacio, se para, tiembla mientras se alinea con la nave (aviso) y embiste en línea recta
@@ -3422,7 +3779,7 @@ ENEM9 = orec
 
 escaped:
         ldy OW,x
-        cpy #48
+        cpy #96
         bcs @f
         lda #$FF
         sta WREM,y
@@ -3538,7 +3895,7 @@ killobj:
         sta pcb
         rts
 @w:     ldy OW,x
-        cpy #48
+        cpy #96
         bcs @r
         lda WREM,y
         cmp #$FF
@@ -3547,7 +3904,19 @@ killobj:
         sbc #1
         sta WREM,y
         bne @r
-        lda WVDROP,y
+        lda WVN,y           ; oleada entera (de 3 o más): BONUS de 1000, como en las recreativas
+        cmp #3
+        bcc @nb
+        txa
+        pha
+        lda #$00
+        ldx #$10
+        jsr addsc
+        jsr sfxpick
+        pla
+        tax
+        ldy OW,x
+@nb:    lda WVDROP,y
         bne @cp
         lda dif             ; FÁCIL: una oleada sí y otra no, cápsula aunque no la traiga (P y S alternas)
         bne @r
@@ -3646,14 +4015,16 @@ collide:
         clc
         adc #9
         cmp OX,x
-        bcc @on
+        bcs *+5
+        jmp @on
         lda OY,x
         clc
         adc OHIT,y
         sec
         sbc #1
         cmp shipy
-        bcc @on
+        bcs *+5
+        jmp @on
         lda shipy
         clc
         adc #8
@@ -3664,6 +4035,10 @@ collide:
         beq @capp
         cmp #4
         beq @caps
+        cmp #12
+        bne @nmi
+        jmp @mich
+@nmi:
 .if FASE >= 4
         cmp #10             ; ESCRIBA embestido: su raya se apaga con él
         bne @ne
@@ -3680,6 +4055,16 @@ collide:
         jsr hitship
         pla
         tax
+        jmp @on
+@mich:  jsr freeobj         ; ¡MICHI A BORDO! una vida más (hasta 9) y 5000 puntos
+        lda lives
+        cmp #9
+        bcs @m9
+        inc lives
+@m9:    lda #$00
+        ldx #$50
+        jsr addsc
+        jsr sfxmichi
         jmp @on
 @capp:  jsr freeobj
         lda power
@@ -3787,6 +4172,8 @@ bulship:
 shothit:
         ldx #MAXO-1
 @o:     lda OT,x
+        cmp #12             ; a MICHI no se le dispara
+        beq @n
         cmp #8
         bcs @t
         cmp #1
@@ -5676,6 +6063,15 @@ sfxdeath:
         ldx #2
         lda #2
         jmp sfx
+sfxmichi:                   ; maullido: tono puro que sube y baja (canal 4)
+        txa
+        pha
+        ldx #3
+        lda #6
+        jsr sfx
+        pla
+        tax
+        rts
 sfxpick:
         txa
         pha
@@ -5709,12 +6105,12 @@ siren1:
         sta siren
         rts
 ;            disparo explosión muerte cápsula golpe torreta
-SXF:    .byte $18,$30,$50,$40,$10,$60
-SXS:    .byte 3,2,1,$FD,6,$FE
-SXV:    .byte 8,12,15,10,10,7
-SXD:    .byte 8,24,64,20,6,12
-SXC:    .byte $A0,$80,$80,$A0,$A0,$A0
-SXPRI:  .byte 1,2,4,3,3,1
+SXF:    .byte $18,$30,$50,$40,$10,$60,$30
+SXS:    .byte 3,2,1,$FD,6,$FE,$FF
+SXV:    .byte 6,12,15,10,10,7,10
+SXD:    .byte 8,24,64,20,6,12,22
+SXC:    .byte $80,$80,$80,$A0,$C0,$A0,$A0     ; disparo y golpe con ruido (como Red Abyss): un tono puro que barre choca con la música
+SXPRI:  .byte 1,2,4,3,3,1,4
 
 sound:  ldx #3
 @l:     lda SDUR,x

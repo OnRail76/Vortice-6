@@ -206,7 +206,11 @@ WAVES = [
     (830, 'E', 3, 0, 28, '', ''), (866, 'G', 5, 2, 20, '', 'B'), (884, 'A', 5, 1, 20, '', ''),
 ]
 # segunda capa: presión en otras franjas (también escribas: varias rayas a la vez)
-WAVES += [(c + 12, t, n, (b + 2) % 4, g, '', pat) for (c, t, n, b, g, cap, pat) in WAVES if c + 12 < 896]
+# segunda capa: solo las oleadas con patrón propio se repiten 12 columnas después en otra franja (las demás ya salen en formación:
+#   espejo, columna o flecha). Antes se repetían todas y la cola no daba abasto: casi un tercio de las oleadas
+#   de la fase no llegaba a salir antes del jefe.
+_capa2 = [(c + 12, t, n if t == 'E' else max(2, n - 1), (b + 2) % 4, g, '', pat) for (c, t, n, b, g, cap, pat) in WAVES if c + 12 < 896 and (pat or t == 'E')]   # y los escribas: varias rayas a la vez
+WAVES = WAVES + _capa2
 # los NODOS de jade no van en las oleadas: el motor los coloca junto a su puerta cuando esta entra en pantalla
 WAVES.sort()
 WAVES += [(c, 'E', 1, b, 1, '', '') for c, b in ((150, 3), (236, 2), (378, 1), (548, 3), (616, 2), (742, 0), (884, 3))]

@@ -14,9 +14,11 @@ Su misión: **destruir el Corazón del Vacío**.
 
 [Historia completa](HISTORIA.md).
 
+**Versión final: V2.0 (29 de diciembre de 2026).** Esta edición sustituye a la V1.0.
+
 ## Descargar y jugar
 
-Descarga los archivos de la [Release V1.0](../../releases/tag/v1.0):
+Descarga los archivos de la [Release V2.0](../../releases/tag/V2.0):
 
 | Archivo | Uso |
 |---|---|
@@ -46,7 +48,7 @@ El juego incluye oleadas por detrás, bucles, patrullas, cargas y escaleras; ene
 - [Música](VORTICE6/musica/): ocho grabaciones en MP3.
 - [Banco de trabajo](banco_de_trabajo_atari8bits/): utilidades, documentación y guía técnica.
 
-**Integridad del cartucho (revisión del 12 de diciembre de 2026):** SHA-256 `ced3281d8cde4a0a41cf9aa1583ab60157b06e881ad56dca484ee06ccbf26b88`.
+**Integridad del cartucho (V2.0 definitiva):** SHA-256 `12483120eda499ae57fc3a2b30a1b2fa33fc196a9d806d4a3173f1994fe8927a`.
 
 ## Créditos
 

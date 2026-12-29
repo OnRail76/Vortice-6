@@ -211,5 +211,9 @@ WAVES = [
     (808, 'G', 6, 1, 18, 'S', ''), (832, 'L', 6, 2, 14, '', 'E'), (856, 'M', 1, 0, 1, '', ''), (876, 'G', 6, 0, 18, '', ''),
 ]
 # segunda capa: más glóbulos, larvas y escribas en otras franjas
-WAVES += [(c + 10, t, n, (b + 2) % 4, g, '', pat) for (c, t, n, b, g, cap, pat) in WAVES if c + 10 < 896 and t in 'GLS']
+# segunda capa: solo las oleadas con patrón propio se repiten 10 columnas después en otra franja (las demás ya salen en formación:
+#   espejo, columna o flecha). Antes se repetían todas y la cola no daba abasto: casi un tercio de las oleadas
+#   de la fase no llegaba a salir antes del jefe.
+_capa2 = [(c + 10, t, max(2, n - 2), (b + 2) % 4, g, '', pat) for (c, t, n, b, g, cap, pat) in WAVES if c + 10 < 896 and t in 'GLS' and (pat or t == 'S')]
+WAVES = WAVES + _capa2
 WAVES.sort()

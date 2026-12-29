@@ -197,4 +197,10 @@ mupd:   ldx #3
         jmp @ch
 @r:     rts
 
+.ifdef MUSSEG
+        .segment "MUSD"             ; intro: los datos de música van tras la imagen (deja sitio al panel)
+.endif
         .include "musdata.s"
+.ifdef MUSSEG
+        .segment "CODE"
+.endif

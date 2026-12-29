@@ -206,5 +206,9 @@ WAVES = [
     (874, 'P', 3, 1, 44, '', 'E'),
 ]
 # segunda capa: más presión en otras franjas, intercaladas con las de arriba
-WAVES += [(c + 14, t, n, (b + 2) % 4, g, '', pat) for (c, t, n, b, g, cap, pat) in WAVES if c + 14 < 896 and t != 'M']
+# segunda capa: solo las oleadas con patrón propio se repiten 14 columnas después en otra franja (las demás ya salen en formación:
+#   espejo, columna o flecha). Antes se repetían todas y la cola no daba abasto: casi un tercio de las oleadas
+#   de la fase no llegaba a salir antes del jefe.
+_capa2 = [(c + 14, t, n, (b + 2) % 4, g, '', pat) for (c, t, n, b, g, cap, pat) in WAVES if c + 14 < 896 and t != 'M' and pat]
+WAVES = WAVES + _capa2
 WAVES.sort()
